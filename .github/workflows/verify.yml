@@ -1,0 +1,43 @@
+name: verify
+
+# Checks for the news-image-20261205 entry: the program must render
+# byte-identical output on two runs, stay within the size limits, and
+# prove its vendored-Pillow path works with no site-packages.
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Render twice into separate directories
+        run: |
+          mkdir -p /tmp/check-a /tmp/check-b
+          MAKEFUN_OUTPUT_DIR=/tmp/check-a python3 main.py
+          MAKEFUN_OUTPUT_DIR=/tmp/check-b python3 main.py
+      - name: Determinism — the two renders must be byte-identical
+        run: |
+          sha256sum /tmp/check-a/entry.png /tmp/check-b/entry.png
+          cmp /tmp/check-a/entry.png /tmp/check-b/entry.png
+      - name: Size and dimensions — 1024x1024, at most 1 MiB
+        run: |
+          python3 -c "
+          import os
+          from PIL import Image
+          p = '/tmp/check-a/entry.png'
+          assert os.path.getsize(p) <= 1048576, os.path.getsize(p)
+          im = Image.open(p)
+          assert im.size == (1024, 1024), im.size
+          assert im.format == 'PNG', im.format
+          print('OK', im.size, os.path.getsize(p), 'bytes')
+          "
+      - name: Wheel self-unpack path — no site-packages, no script dir
+        run: |
+          mkdir -p /tmp/check-ps
+          MAKEFUN_OUTPUT_DIR=/tmp/check-ps python3 -P -s main.py
+          cmp /tmp/check-a/entry.png /tmp/check-ps/entry.png
